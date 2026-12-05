@@ -12,6 +12,7 @@ steps: 100000
 lr: 3.0e-4
 weight_decay: 0.01
 grad_clip: 1.0
+changed_weight: 10.0 # extra loss weight on pixels that changed (fights action collapse)
 
 log_every: 100
 sweep_every: 2000 # save the code-sweep figure (the Stage-2 gate)

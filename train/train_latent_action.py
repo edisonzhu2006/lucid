@@ -15,7 +15,7 @@ from omegaconf import DictConfig
 
 from data.datamodule import make_dataloader
 from eval.controllability import controllability_probe, save_sweep_figure
-from models.latent_action import LatentActionModel
+from models.latent_action import LatentActionModel, recon_loss as latent_action_recon_loss
 from models.tokenizer import img_to_float
 from train import common
 
@@ -43,7 +43,7 @@ def main(cfg: DictConfig) -> None:
         frames = img_to_float(next(batches)["frames"].to(device, non_blocking=True))
         x_t, x_tp1 = frames[:, 0], frames[:, 1]
         pred, idx, vq_loss = model(x_t, x_tp1)
-        recon_loss = torch.nn.functional.mse_loss(pred, x_tp1)
+        recon_loss = latent_action_recon_loss(pred, x_t, x_tp1, cfg.changed_weight)
         loss = recon_loss + vq_loss
         opt.zero_grad(set_to_none=True)
         loss.backward()

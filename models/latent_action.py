@@ -5,8 +5,16 @@ from a tiny codebook; a decoder reconstructs x_{t+1} from x_t + that code.
 The bottleneck forces the codes to discover the environment's actions with no
 action labels anywhere.
 
-Failure mode to watch: codebook collapse (one code takes all). Mitigations
-here: EMA codebook updates + dead-code revival; monitor usage entropy.
+Failure modes to watch:
+- codebook collapse (one code takes all): EMA codebook updates + dead-code
+  revival; monitor usage entropy.
+- action collapse (the decoder ignores the code and blurs the agent, so every
+  code means the same thing): the agent is a few pixels of a 64x64 frame, so
+  ignoring the action costs almost nothing, and an encoder that averages over
+  the frame outputs ~the same vector for every pair. Countered by feeding the
+  frame difference, batch-normalizing the encoder output, unit-norm codes,
+  FiLM conditioning at every decoder resolution, and a reconstruction loss
+  weighted toward changed pixels.
 """
 
 import torch
@@ -29,7 +37,8 @@ class VectorQuantizerEMA(nn.Module):
         self.register_buffer("inited", torch.zeros((), dtype=torch.bool))
 
     def forward(self, z: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-        """(B, dim) -> (quantized, indices, commitment loss)."""
+        """(B, dim) -> (quantized, indices, commitment loss). Unit-norm codes."""
+        z = F.normalize(z, dim=-1)
         # a fresh or revived code starts at the uniform usage share, so it is
         # not judged dead again before it has had a chance to win samples
         share = z.shape[0] / self.num_codes
@@ -51,7 +60,7 @@ class VectorQuantizerEMA(nn.Module):
                 self.embed_avg.mul_(self.decay).add_(onehot.T @ z, alpha=1 - self.decay)
                 n = self.cluster_size.sum()
                 smoothed = (self.cluster_size + 1e-5) / (n + self.num_codes * 1e-5) * n
-                self.embed.copy_(self.embed_avg / smoothed.unsqueeze(-1))
+                self.embed.copy_(F.normalize(self.embed_avg / smoothed.unsqueeze(-1), dim=-1))
                 # revive codes whose usage fell below revive_frac of uniform share
                 dead = self.cluster_size < self.revive_frac * share
                 if dead.any():
@@ -95,42 +104,56 @@ class LatentActionModel(nn.Module):
             nn.AdaptiveAvgPool2d(1),
             nn.Flatten(),
             nn.Linear(4 * c, code_dim),
+            # strip what every pair shares (the static scene) so the codes see
+            # only the change; without it all pairs encode ~the same vector
+            nn.BatchNorm1d(code_dim, affine=False),
         )
         self.vq = VectorQuantizerEMA(num_codes, code_dim)
         self.frame_encoder = _conv_encoder(3, c)
-        self.action_proj = nn.Linear(code_dim, 4 * c)
-        self.decoder = nn.Sequential(
-            ResBlock(4 * c),
-            nn.Upsample(scale_factor=2, mode="nearest"),
-            nn.Conv2d(4 * c, 2 * c, 3, padding=1),
-            ResBlock(2 * c),
-            nn.Upsample(scale_factor=2, mode="nearest"),
-            nn.Conv2d(2 * c, c, 3, padding=1),
-            ResBlock(c),
-            nn.Upsample(scale_factor=2, mode="nearest"),
-            nn.Conv2d(c, c, 3, padding=1),
-            ResBlock(c),
-            nn.GroupNorm(8, c),
-            nn.SiLU(),
-            nn.Conv2d(c, 3, 3, padding=1),
-        )
+
+        def up(cin, cout):
+            return nn.Sequential(
+                nn.Upsample(scale_factor=2, mode="nearest"),
+                nn.Conv2d(cin, cout, 3, padding=1),
+                ResBlock(cout),
+            )
+
+        # the code scales and shifts the features entering every stage (FiLM)
+        self.stages = nn.ModuleList([ResBlock(4 * c), up(4 * c, 2 * c), up(2 * c, c), up(c, c)])
+        self.films = nn.ModuleList(nn.Linear(code_dim, 2 * ch) for ch in (4 * c, 4 * c, 2 * c, c))
+        self.out = nn.Sequential(nn.GroupNorm(8, c), nn.SiLU(), nn.Conv2d(c, 3, 3, padding=1))
 
     def decode(self, x_t: torch.Tensor, zq: torch.Tensor) -> torch.Tensor:
-        h = self.frame_encoder(x_t) + self.action_proj(zq)[..., None, None]
-        return self.decoder(h)
+        h = self.frame_encoder(x_t)
+        for film, stage in zip(self.films, self.stages):
+            scale, shift = film(zq)[..., None, None].chunk(2, dim=1)
+            h = stage(h * (1 + scale) + shift)
+        return self.out(h)
 
     def forward(self, x_t, x_tp1) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """-> (predicted x_{t+1}, code indices, vq loss)."""
-        z = self.action_encoder(torch.cat([x_t, x_tp1], dim=1))
+        z = self.action_encoder(torch.cat([x_t, x_tp1 - x_t], dim=1))
         zq, idx, vq_loss = self.vq(z)
         return self.decode(x_t, zq), idx, vq_loss
 
     @torch.no_grad()
     def encode_action(self, x_t, x_tp1) -> torch.Tensor:
-        z = self.action_encoder(torch.cat([x_t, x_tp1], dim=1))
+        z = self.action_encoder(torch.cat([x_t, x_tp1 - x_t], dim=1))
         return self.vq(z)[1]
 
     @torch.no_grad()
     def decode_with_code(self, x_t: torch.Tensor, code: int) -> torch.Tensor:
         zq = self.vq.embed[code].expand(x_t.shape[0], -1)
         return self.decode(x_t, zq)
+
+
+def recon_loss(pred: torch.Tensor, x_t: torch.Tensor, x_tp1: torch.Tensor,
+               changed_weight: float) -> torch.Tensor:
+    """MSE on x_{t+1}, weighted toward pixels that changed between the frames.
+
+    Plain MSE lets the decoder ignore the action: the agent is a few pixels, so
+    blurring it costs almost nothing. Weight = 1 + changed_weight * |change|,
+    normalized so the loss stays on the plain-MSE scale.
+    """
+    w = 1 + changed_weight * (x_tp1 - x_t).abs().mean(1, keepdim=True)
+    return (w * (pred - x_tp1).pow(2)).mean() / w.mean()
