@@ -35,6 +35,9 @@ def i3d_features(videos: np.ndarray, device="cuda", batch_size: int = 8) -> np.n
     """videos uint8 (N, T, H, W, 3), T >= 9 -> (N, 400) I3D features."""
     import torch.hub
 
+    import os
+
+    os.makedirs(torch.hub.get_dir(), exist_ok=True)  # download needs the dir
     path = torch.hub.get_dir() + "/i3d_torchscript.pt"
     try:
         i3d = torch.jit.load(path).eval().to(device)

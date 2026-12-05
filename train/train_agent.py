@@ -44,14 +44,16 @@ def main(cfg: DictConfig) -> None:
     r_opt = torch.optim.AdamW(reward_model.parameters(), lr=cfg.reward.lr)
     r_loader = infinite(make_dataloader(
         common.resolve_dir(cfg.data_dir_heldout), batch_size=cfg.reward.batch_size,
-        seq_len=2, num_workers=cfg.num_workers, frames_only=False, seed=cfg.seed,
+        seq_len=1, num_workers=cfg.num_workers, frames_only=False, seed=cfg.seed,
     ))
     for step in range(1, cfg.reward.steps + 1):
         batch = next(r_loader)
         frames = batch["frames"].to(device, non_blocking=True)
-        # rewards[t] arrives with the NEXT observed state: pair frames[:,1] / rewards[:,0]
+        # rewards[t] is earned by acting in frames[t]. Pair them directly: the
+        # successor of a terminal step is the next episode's first frame, so a
+        # (t, t+1) window never exists for CoinRun's only reward (the coin).
         rewards = batch["rewards"][:, 0].to(device, non_blocking=True)
-        tokens = tokenizer.encode_indices(img_to_float(frames[:, 1])).flatten(1)
+        tokens = tokenizer.encode_indices(img_to_float(frames[:, 0])).flatten(1)
         loss = reward_model.loss(tokens, rewards)
         r_opt.zero_grad(set_to_none=True)
         loss.backward()

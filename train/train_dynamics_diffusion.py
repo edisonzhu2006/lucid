@@ -66,19 +66,14 @@ def main(cfg: DictConfig) -> None:
     m = common.unwrap(model)
 
     for step in range(1, cfg.steps + 1):
-        frames = img_to_float(next(batches)["frames"]).to(device, non_blocking=True)
+        frames = img_to_float(next(batches)["frames"].to(device, non_blocking=True))
         with torch.no_grad():
             b, t = frames.shape[:2]
             acts = lam.encode_action(
                 frames[:, :-1].flatten(0, 1), frames[:, 1:].flatten(0, 1)
             ).reshape(b, t - 1)
         context, target, action = frames[:, :-1], frames[:, -1], acts[:, -1]
-        # forward through the (possibly DDP-wrapped) model for gradient sync
-        sigma = (torch.randn(b, device=device) * m.p_std + m.p_mean).exp()
-        noise = torch.randn_like(target) * sigma.reshape(-1, 1, 1, 1)
-        denoised = model(target + noise, sigma, context, action)
-        weight = ((sigma**2 + m.sigma_data**2) / (sigma * m.sigma_data) ** 2).reshape(-1, 1, 1, 1)
-        loss = (weight * (denoised - target) ** 2).mean()
+        loss = m.training_loss(context, target, action, forward=model)
         opt.zero_grad(set_to_none=True)
         loss.backward()
         torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.grad_clip)

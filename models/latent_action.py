@@ -30,12 +30,16 @@ class VectorQuantizerEMA(nn.Module):
 
     def forward(self, z: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
         """(B, dim) -> (quantized, indices, commitment loss)."""
+        # a fresh or revived code starts at the uniform usage share, so it is
+        # not judged dead again before it has had a chance to win samples
+        share = z.shape[0] / self.num_codes
         if self.training and not self.inited:
             with torch.no_grad():  # k-means-style init: codes start on the data
                 take = torch.randperm(z.shape[0])[: self.num_codes]
                 take = take.repeat((self.num_codes // len(take)) + 1)[: self.num_codes]
                 self.embed.copy_(z[take])
-                self.embed_avg.copy_(z[take])
+                self.embed_avg.copy_(z[take] * share)
+                self.cluster_size.fill_(share)
                 self.inited.fill_(True)
         dist = torch.cdist(z, self.embed)
         idx = dist.argmin(-1)
@@ -49,12 +53,12 @@ class VectorQuantizerEMA(nn.Module):
                 smoothed = (self.cluster_size + 1e-5) / (n + self.num_codes * 1e-5) * n
                 self.embed.copy_(self.embed_avg / smoothed.unsqueeze(-1))
                 # revive codes whose usage fell below revive_frac of uniform share
-                dead = self.cluster_size < self.revive_frac * z.shape[0] / self.num_codes
+                dead = self.cluster_size < self.revive_frac * share
                 if dead.any():
                     take = torch.randint(0, z.shape[0], (int(dead.sum()),), device=z.device)
                     self.embed[dead] = z[take]
-                    self.embed_avg[dead] = z[take]
-                    self.cluster_size[dead] = 1.0
+                    self.embed_avg[dead] = z[take] * share
+                    self.cluster_size[dead] = share
         loss = self.beta * F.mse_loss(z, zq.detach())
         zq = z + (zq - z).detach()
         return zq, idx, loss

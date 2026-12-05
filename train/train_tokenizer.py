@@ -50,7 +50,7 @@ def main(cfg: DictConfig) -> None:
 
     for step in range(1, cfg.steps + 1):
         frames = next(batches)["frames"].squeeze(1)
-        x = img_to_float(frames).to(device, non_blocking=True)
+        x = img_to_float(frames.to(device, non_blocking=True))
         recon = model(x)
         loss = torch.nn.functional.mse_loss(recon, x)
         opt.zero_grad(set_to_none=True)

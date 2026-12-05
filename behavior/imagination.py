@@ -17,7 +17,8 @@ from models.heads import DistHead, PolicyHead, StateEncoder
 
 
 class RewardModel(nn.Module):
-    """Frame tokens -> predicted reward; trained on held-out TRUE rewards.
+    """Frame tokens -> reward earned by acting in that frame; trained on
+    held-out TRUE rewards.
 
     This is the only place real-environment signal enters the agent stack —
     the plan's de-risking note applies: a wrong reward model dooms the agent,
@@ -95,8 +96,8 @@ class ImaginationTrainer:
         cur_state = ctx[:, -1]
         for _ in range(self.horizon):
             a = self.agent.policy(cur_state).sample()
+            r = self.reward_model.predict(cur_state)  # reward for acting in cur_state
             nxt = self.dynamics.generate(ctx, ctx_actions, a, steps=self.decode_steps)
-            r = self.reward_model.predict(nxt)
             states.append(cur_state)
             actions.append(a)
             rewards.append(r)

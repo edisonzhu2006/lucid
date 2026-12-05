@@ -121,11 +121,12 @@ class DiffusionDynamics(nn.Module):
         inp = torch.cat([c_in * x_noisy, context.flatten(1, 2)], dim=1)
         return c_skip * x_noisy + c_out * self.net(inp, c_noise, action)
 
-    def training_loss(self, context, target, action) -> torch.Tensor:
+    def training_loss(self, context, target, action, forward=None) -> torch.Tensor:
+        """Pass forward=ddp_model under DDP so gradient sync hooks fire."""
         b = target.shape[0]
         sigma = (torch.randn(b, device=target.device) * self.p_std + self.p_mean).exp()
         noise = torch.randn_like(target) * sigma.reshape(-1, 1, 1, 1)
-        denoised = self.denoise(target + noise, sigma, context, action)
+        denoised = (forward or self)(target + noise, sigma, context, action)
         weight = ((sigma**2 + self.sigma_data**2) / (sigma * self.sigma_data) ** 2).reshape(-1, 1, 1, 1)
         return (weight * (denoised - target) ** 2).mean()
 

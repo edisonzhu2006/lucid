@@ -18,6 +18,7 @@ import torch
 from models.latent_action import LatentActionModel
 from models.tokenizer import Tokenizer, img_to_float
 from train import common
+from train.train_dynamics import load_frozen
 
 
 @torch.no_grad()
@@ -102,10 +103,7 @@ def main() -> None:
     args = p.parse_args()
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    ckpt = common.load_checkpoint(args.lam, map_location=device)
-    lam = LatentActionModel(**ckpt["cfg"]["model"]).to(device)
-    lam.load_state_dict(ckpt["model"])
-    lam.eval()
+    lam = load_frozen(args.lam, LatentActionModel, device=device)
 
     result = build_action_mapping(lam, args.data_dir, device=device)
     print(f"code -> real action mapping: {result['mapping'].tolist()}")
@@ -115,12 +113,7 @@ def main() -> None:
     if args.episodes > 0:
         from behavior.imagination import ImaginationAgent
 
-        tok_ckpt = common.load_checkpoint(args.tokenizer, map_location=device)
-        tokenizer = Tokenizer(
-            tuple(tok_ckpt["cfg"]["model"]["levels"]), tok_ckpt["cfg"]["model"]["base_ch"]
-        ).to(device)
-        tokenizer.load_state_dict(tok_ckpt["model"])
-        tokenizer.eval()
+        tokenizer = load_frozen(args.tokenizer, Tokenizer, device=device)
         agent_ckpt = common.load_checkpoint(args.agent, map_location=device)
         agent = ImaginationAgent(**agent_ckpt["cfg"]["agent_kwargs"]).to(device)
         agent.load_state_dict(agent_ckpt["agent"])

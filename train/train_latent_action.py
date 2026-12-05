@@ -40,7 +40,7 @@ def main(cfg: DictConfig) -> None:
     batches = itertools.chain.from_iterable(itertools.repeat(loader))
 
     for step in range(1, cfg.steps + 1):
-        frames = img_to_float(next(batches)["frames"]).to(device, non_blocking=True)
+        frames = img_to_float(next(batches)["frames"].to(device, non_blocking=True))
         x_t, x_tp1 = frames[:, 0], frames[:, 1]
         pred, idx, vq_loss = model(x_t, x_tp1)
         recon_loss = torch.nn.functional.mse_loss(pred, x_tp1)
