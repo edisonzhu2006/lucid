@@ -102,7 +102,7 @@ def main() -> None:
     p.add_argument("--seed", type=int, default=0)
     args = p.parse_args()
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    device = common.default_device()
     lam = load_frozen(args.lam, LatentActionModel, device=device)
 
     result = build_action_mapping(lam, args.data_dir, device=device)

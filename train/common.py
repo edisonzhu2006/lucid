@@ -23,10 +23,18 @@ def setup(seed: int) -> tuple[torch.device, int, int]:
         torch.cuda.set_device(device)
         torch.backends.cuda.matmul.allow_tf32 = True
         torch.backends.cudnn.allow_tf32 = True
+    elif torch.backends.mps.is_available():  # Apple-silicon laptop runs
+        device = torch.device("mps")
     else:
         device = torch.device("cpu")
     torch.manual_seed(seed + rank)
     return device, rank, world
+
+
+def default_device() -> str:
+    if torch.cuda.is_available():
+        return "cuda"
+    return "mps" if torch.backends.mps.is_available() else "cpu"
 
 
 def wrap_ddp(model: torch.nn.Module, device: torch.device) -> torch.nn.Module:

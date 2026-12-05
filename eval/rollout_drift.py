@@ -91,7 +91,7 @@ def main() -> None:
     from models.latent_action import LatentActionModel
     from train.train_dynamics import load_frozen
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    device = common.default_device()
     tokenizer, dynamics = load_models(args.tokenizer, args.dynamics, device)
     lam = load_frozen(args.lam, LatentActionModel, device=device)
     curves = token_dynamics_drift(

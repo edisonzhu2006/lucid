@@ -149,7 +149,7 @@ def main() -> None:
     p.add_argument("--seed", type=int, default=0)
     args = p.parse_args()
 
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    device = common.default_device()
     tokenizer, dynamics = load_models(args.tokenizer, args.dynamics, device)
     init = init_frames_from_shard(args.data_dir, dynamics.context_frames, args.seed)
     session = WorldModelSession(
