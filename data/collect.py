@@ -8,6 +8,7 @@ Shard format (one .npz per env per chunk_len steps):
     frames  uint8   (T, 64, 64, 3)
     actions int32   (T,)   action taken at t (evaluation only)
     rewards float32 (T,)   reward received after acting at t (evaluation only)
+Each saved step holds its action for cfg.action_repeat env steps.
     firsts  bool    (T,)   True where frame t starts a new episode
 
 Run:  python -m data.collect            (defaults from configs/collect.yaml)
@@ -84,8 +85,18 @@ def main(cfg: DictConfig) -> None:
     for t in range(steps_per_env):
         acts = sample_actions(rng, n, cfg.policy)
         frame, was_first = obs["rgb"], first
-        env.act(acts)
-        rew, obs, first = env.observe()
+        # hold each action for action_repeat env steps: CoinRun has momentum,
+        # so one step moves the scene <1 px and the action is invisible in a
+        # frame pair. Rewards sum until the episode ends; an episode that ends
+        # mid-repeat makes the next saved frame a first.
+        rew = np.zeros(n, np.float32)
+        ended = np.zeros(n, bool)
+        for _ in range(cfg.action_repeat):
+            env.act(acts)
+            r, obs, first = env.observe()
+            rew += np.where(ended, 0.0, r)
+            ended |= first
+        first = ended
         for e in range(n):
             b = buf[e]
             b["frames"].append(frame[e])

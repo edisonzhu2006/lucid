@@ -11,6 +11,7 @@ Full eval:      add --tokenizer <ckpt> --agent <ckpt> --episodes 100   (needs pr
 
 import argparse
 import json
+from pathlib import Path
 
 import numpy as np
 import torch
@@ -29,8 +30,6 @@ def build_action_mapping(lam, shard_dir, num_real_actions: int = 15,
     -> {mapping (K,), confusion (K, A), purity} — purity is the fraction of
     pairs whose latent code maps to their true action (upper-bounds transfer).
     """
-    from pathlib import Path
-
     shards = sorted(Path(shard_dir).glob("*.npz"))
     confusion = np.zeros((lam.num_codes, num_real_actions), dtype=np.int64)
     seen = 0
@@ -53,10 +52,12 @@ def build_action_mapping(lam, shard_dir, num_real_actions: int = 15,
 @torch.no_grad()
 def evaluate_in_real_game(agent, tokenizer, mapping: np.ndarray, episodes: int = 100,
                           env_name: str = "coinrun", distribution_mode: str = "hard",
-                          policy: str = "agent", seed: int = 0, device: str = "cpu") -> dict:
+                          policy: str = "agent", seed: int = 0, device: str = "cpu",
+                          action_repeat: int = 1) -> dict:
     """Run the policy in real procgen -> {mean_return, completion_rate, returns}.
 
-    policy="random" gives the floor with the identical protocol.
+    policy="random" gives the floor with the identical protocol. action_repeat
+    must match the one the training data was collected with.
     """
     from procgen import ProcgenGym3Env  # cluster / x86 only
 
@@ -76,10 +77,15 @@ def evaluate_in_real_game(agent, tokenizer, mapping: np.ndarray, episodes: int =
             frame = torch.from_numpy(obs["rgb"][0]).to(device)
             tokens = tokenizer.encode_indices(img_to_float(frame[None])).flatten(1)
             code = agent.policy(tokens).sample().item()
-        env.act(np.array([mapping[code]], dtype=np.int32))
-        rew, obs, first = env.observe()
-        ep_ret += float(rew[0])
-        if first[0]:
+        ended = False
+        for _ in range(action_repeat):
+            env.act(np.array([mapping[code]], dtype=np.int32))
+            rew, obs, first = env.observe()
+            ep_ret += float(rew[0])
+            if first[0]:
+                ended = True
+                break
+        if ended:
             returns.append(ep_ret)
             completions.append(ep_ret > 0)
             ep_ret = 0.0
@@ -118,15 +124,15 @@ def main() -> None:
         agent = ImaginationAgent(**agent_ckpt["cfg"]["agent_kwargs"]).to(device)
         agent.load_state_dict(agent_ckpt["agent"])
         agent.eval()
+        meta = Path(args.data_dir) / "meta.json"  # written by data/collect.py
+        repeat = json.loads(meta.read_text()).get("action_repeat", 1) if meta.exists() else 1
         for policy in ("agent", "random"):
             out[policy] = evaluate_in_real_game(
                 agent, tokenizer, result["mapping"], args.episodes,
-                policy=policy, seed=args.seed, device=device,
+                policy=policy, seed=args.seed, device=device, action_repeat=repeat,
             )
             print(f"{policy}: return={out[policy]['mean_return']:.2f} "
                   f"completion={out[policy]['completion_rate']:.1%}")
-
-    from pathlib import Path
 
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(out, indent=2))

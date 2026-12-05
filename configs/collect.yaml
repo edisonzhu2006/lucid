@@ -3,7 +3,8 @@ num_envs: 64
 distribution_mode: hard
 num_levels: 0 # 0 = unlimited procedural levels
 start_level: 0
-total_steps: 1000000 # total env steps across all envs (= frames collected)
+action_repeat: 4 # env steps per saved frame; 1 step moves CoinRun <1 px
+total_steps: 1000000 # saved frames across all envs (env steps = this x action_repeat)
 chunk_len: 1000 # steps per env per shard file
 compress: false # savez_compressed halves disk, slows streaming
 out_dir: datasets/coinrun/train
