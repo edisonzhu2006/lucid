@@ -8,6 +8,7 @@ matplotlib
 pygame # interactive/play.py live window
 pytest # tests/
 
-# Data collection only. procgen ships wheels for python<=3.10 on x86_64 —
-# run collection on the cluster (or under Rosetta), not Apple Silicon.
+# Data collection and real-game eval only. procgen ships wheels for
+# python<=3.10 on x86_64 — on Apple Silicon use an x86_64 Python under
+# Rosetta (see README, "Evaluate in real CoinRun").
 # procgen

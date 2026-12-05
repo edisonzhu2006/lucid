@@ -71,7 +71,11 @@ The sweep figure (see Stage 2 logs) shows which latent code does what; adjust
 
 ## Evaluate in real CoinRun
 
-(Requires `procgen` on x86_64 or cluster compute node; not on Apple Silicon.)
+(Requires `procgen`, which only ships x86_64 wheels for Python <= 3.10. On an
+Apple-silicon Mac, run collection and this eval from an x86_64 Python under
+Rosetta:
+`uv venv -p cpython-3.10-macos-x86_64 procgenenv && uv pip install -p procgenenv/bin/python procgen hydra-core omegaconf`.
+Training runs in the normal arm64 env and uses the Mac GPU.)
 
 ```bash
 # Build the action mapping from held-out labeled pairs (mapping purity is the ceiling):
