@@ -33,11 +33,12 @@ python -m pytest tests/ -q           # verify all 30 tests pass
 All stages are ready-to-go Slurm sbatch scripts under `scripts/`:
 
 ```bash
-sbatch scripts/launch_collect.sh              # Stage 0: ~12 hrs, 1 GPU
+mkdir -p logs                                 # Slurm opens #SBATCH -o before the script runs
+sbatch scripts/launch_collect.sh              # Stage 0: ~12 hrs, 1 GPU (needs procgen installed)
 sbatch scripts/launch_tokenizer.sh            # Stage 1: ~4 hrs, 8 GPUs
 sbatch scripts/launch_latent_action.sh        # Stage 2: ~2 hrs, 8 GPUs
 sbatch scripts/launch_dynamics.sh             # Stage 3: ~6 hrs, 16 GPUs (2 nodes)
-sbatch scripts/launch_agent.sh                # Stage 5: ~4 hrs, 8 GPUs
+sbatch scripts/launch_agent.sh                # Stage 5: ~4 hrs, 1 GPU
 sbatch scripts/launch_diffusion.sh            # Stage 6: ~6 hrs, 16 GPUs (2 nodes)
 ```
 
@@ -103,17 +104,10 @@ python -m eval.rollout_drift \
   --tokenizer results/tokenizer/tokenizer.pt \
   --lam results/latent_action/latent_action.pt \
   --dynamics results/dynamics/dynamics.pt \
-  --data-dir datasets/coinrain/train \
-  --horizon 32 --out-dir results/drift_transformer
-
-python -m eval.rollout_drift \
-  --tokenizer results/tokenizer/tokenizer.pt \
-  --lam results/latent_action/latent_action.pt \
-  --dynamics results/dynamics_diffusion/dynamics_diffusion.pt \
   --data-dir datasets/coinrun/train \
-  --horizon 32 --out-dir results/drift_diffusion
-# Plot: diffusion typically has higher long-horizon FVD but same agent
-# transfer (the bottleneck is the latent action bottleneck, not dynamics quality).
+  --horizon 32 --out-dir results/drift_transformer
+# eval.rollout_drift loads only the token (MaskGIT) dynamics; it cannot read
+# results/dynamics_diffusion/dynamics_diffusion.pt yet.
 ```
 
 ---

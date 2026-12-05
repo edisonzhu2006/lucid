@@ -7,16 +7,16 @@
 #SBATCH -p gpu
 #SBATCH -N 1
 #SBATCH -n 1
-#SBATCH --gpus-per-node=8
-#SBATCH --cpus-per-gpu=2
+#SBATCH --gpus-per-node=1
+#SBATCH --cpus-per-gpu=8
 #SBATCH -t 4:00:00
 #SBATCH --open-mode=append
 #SBATCH -o logs/agent.log
 
 set -e
-cd "$(dirname "$0")/.."
+cd "${SLURM_SUBMIT_DIR:-$(dirname "$0")/..}"  # sbatch runs a spooled copy, so $0 is not in the repo
 mkdir -p logs
 
 python -m train.train_agent \
   reward.steps=20000 imagination.steps=50000 \
-  batch_size=32 num_workers=8 wandb.mode=online
+  num_workers=8 wandb.mode=online
